@@ -1,0 +1,7 @@
+{
+  "guacamoleVersion": "*",
+  "name": "Guac Mobile UI",
+  "namespace": "guac-mobile-ui",
+  "css": ["mobile-ui.css"],
+  "js": ["mobile-ui.js"]
+}
