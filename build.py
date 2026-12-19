@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Validate, build, and optionally publish a GitHub release for guac-mobile-ui.jar."""
+
+import argparse
+import hashlib
+import json
+import pathlib
+import shutil
+import subprocess
+import sys
+import zipfile
+
+ROOT = pathlib.Path(__file__).resolve().parent
+EXT_DIR = ROOT / "ext"
+DEFAULT_OUT = ROOT / "guac-mobile-ui.jar"
+
+
+def run(cmd: list[str], capture: bool = False) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        cmd,
+        cwd=ROOT,
+        check=True,
+        text=True,
+        capture_output=capture,
+    )
+
+
+def build_jar(out_path: pathlib.Path) -> pathlib.Path:
+    manifest_path = EXT_DIR / "guac-manifest.json"
+    if not manifest_path.is_file():
+        sys.exit(f"Error: missing {manifest_path}")
+
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        sys.exit(f"Error: invalid JSON in {manifest_path}: {exc}")
+
+    for field in ("guacamoleVersion", "name", "namespace"):
+        if not manifest.get(field):
+            sys.exit(f"Error: guac-manifest.json is missing required field '{field}'")
+
+    js_files = manifest.get("js", [])
+    css_files = manifest.get("css", [])
+    entries = ["guac-manifest.json", *css_files, *js_files]
+
+    for rel in entries:
+        file_path = EXT_DIR / rel
+        if not file_path.is_file():
+            sys.exit(f"Error: file listed in manifest not found: {file_path}")
+        if file_path.stat().st_size == 0:
+            sys.exit(f"Error: file is empty: {file_path}")
+
+    node = shutil.which("node")
+    if node:
+        for rel in js_files:
+            run([node, "--check", str(EXT_DIR / rel)])
+        print("JS syntax check: OK (node --check)")
+    else:
+        print("JS syntax check: skipped locally (node not installed; runs in GitHub Actions)")
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for rel in entries:
+            zf.write(EXT_DIR / rel, arcname=rel)
+
+    with zipfile.ZipFile(out_path, "r") as zf:
+        bad = zf.testzip()
+        if bad is not None:
+            sys.exit(f"Error: corrupt entry in JAR: {bad}")
+        jar_entries = zf.namelist()
+
+    sha256 = hashlib.sha256(out_path.read_bytes()).hexdigest()
+    size_kb = out_path.stat().st_size / 1024
+    print(f"Built:   {out_path} ({size_kb:.1f} KB)")
+    print(f"Entries: {', '.join(jar_entries)}")
+    print(f"SHA-256: {sha256}")
+    return out_path
+
+
+def publish_release(tag: str) -> None:
+    if not tag.startswith("v"):
+        sys.exit("Error: release tag must start with 'v' (for example: v1.0.0).")
+
+    status = run(["git", "status", "--porcelain"], capture=True).stdout.strip()
+    if status:
+        sys.exit(
+            "Error: uncommitted changes detected. Commit your changes first, then re-run:\n"
+            "  git add -A && git commit -m \"Prepare release\"\n"
+            f"  python build.py --release {tag}"
+        )
+
+    existing = run(["git", "tag", "-l", tag], capture=True).stdout.strip()
+    if existing:
+        sys.exit(f"Error: tag '{tag}' already exists locally. Pick a new version tag.")
+
+    print(f"Pushing current branch and tag '{tag}' to origin...")
+    run(["git", "push", "origin", "HEAD"])
+    run(["git", "tag", tag])
+    run(["git", "push", "origin", tag])
+    print(
+        f"\nTag '{tag}' pushed! GitHub Actions is now building and publishing guac-mobile-ui.jar:\n"
+        "  https://github.com/wikid24/guacamole-mobile-extension/releases"
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build and test guac-mobile-ui.jar.")
+    parser.add_argument(
+        "-o",
+        "--output",
+        type=pathlib.Path,
+        default=DEFAULT_OUT,
+        help="Output .jar path (default: ./guac-mobile-ui.jar)",
+    )
+    parser.add_argument(
+        "--release",
+        metavar="TAG",
+        help="After a successful build, push commits and tag TAG (e.g. v1.0.0) to publish on GitHub",
+    )
+    args = parser.parse_args()
+
+    build_jar(args.output.resolve())
+    if args.release:
+        publish_release(args.release)
+
+
+if __name__ == "__main__":
+    main()
