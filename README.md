@@ -2,7 +2,7 @@
 
 A touch-friendly mobile overlay extension for [Apache Guacamole](https://guacamole.apache.org/) that makes controlling remote desktops and terminals from a phone or tablet fast and reliable—no awkward edge swipes, broken autocorrect, or missing modifier keys.
 
-![Guac Mobile UI Overlay](docs/mobile-overlay.jpg)
+![Guac Mobile UI Overlay](docs/mobile-overlay.png)
 
 ## Features
 
@@ -13,7 +13,7 @@ A touch-friendly mobile overlay extension for [Apache Guacamole](https://guacamo
 - **Two-Way Clipboard & Keystroke Typer (`Clip`)** — Open a draggable drawer to sync text between your phone and the remote machine, or type text directly as raw keystrokes when clipboard sync isn't available (such as login screens, VM consoles, or over HTTP).
 - **One-Tap Guacamole Menu (`☰ Menu`)** — Opens Apache Guacamole's built-in sidebar menu with a single tap instead of swiping from the edge of the screen.
 
-![Guac Mobile UI Clipboard Drawer](docs/clipboard-drawer.jpg)
+![Guac Mobile UI Clipboard Drawer](docs/clipboard-drawer.png)
 
 ## Install
 
