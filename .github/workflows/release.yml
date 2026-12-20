@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Optional release tag (e.g. v1.0.0) to publish"
+        description: "Optional release tag (e.g. v1.0.2) to publish"
         required: false
         type: string
 
@@ -29,15 +29,27 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Build guac-mobile-ui.jar
         run: python3 build.py
+
+      - name: Extract tag release notes
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            git tag -l --format='%(contents)' "${GITHUB_REF_NAME}" > release-notes.txt || true
+          else
+            : > release-notes.txt
+          fi
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: guac-mobile-ui
-          path: guac-mobile-ui.jar
+          path: |
+            guac-mobile-ui.jar
+            release-notes.txt
 
   publish:
     name: Publish GitHub Release
@@ -63,10 +75,21 @@ jobs:
         run: |
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" guac-mobile-ui.jar --repo "$GITHUB_REPOSITORY" --clobber
+            if [ -s release-notes.txt ]; then
+              gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file release-notes.txt
+            fi
           else
-            gh release create "$RELEASE_TAG" guac-mobile-ui.jar \
-              --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" \
-              --title "$RELEASE_TAG" \
-              --generate-notes
+            if [ -s release-notes.txt ]; then
+              gh release create "$RELEASE_TAG" guac-mobile-ui.jar \
+                --repo "$GITHUB_REPOSITORY" \
+                --target "$GITHUB_SHA" \
+                --title "$RELEASE_TAG" \
+                --notes-file release-notes.txt
+            else
+              gh release create "$RELEASE_TAG" guac-mobile-ui.jar \
+                --repo "$GITHUB_REPOSITORY" \
+                --target "$GITHUB_SHA" \
+                --title "$RELEASE_TAG" \
+                --generate-notes
+            fi
           fi

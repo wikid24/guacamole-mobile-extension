@@ -77,9 +77,9 @@ def build_jar(out_path: pathlib.Path) -> pathlib.Path:
     return out_path
 
 
-def publish_release(tag: str) -> None:
+def publish_release(tag: str, notes: str | None = None) -> None:
     if not tag.startswith("v"):
-        sys.exit("Error: release tag must start with 'v' (for example: v1.0.0).")
+        sys.exit("Error: release tag must start with 'v' (for example: v1.0.2).")
 
     status = run(["git", "status", "--porcelain"], capture=True).stdout.strip()
     if status:
@@ -95,7 +95,10 @@ def publish_release(tag: str) -> None:
 
     print(f"Pushing current branch and tag '{tag}' to origin...")
     run(["git", "push", "origin", "HEAD"])
-    run(["git", "tag", tag])
+    if notes:
+        run(["git", "tag", "-a", tag, "-m", notes])
+    else:
+        run(["git", "tag", tag])
     run(["git", "push", "origin", tag])
     print(
         f"\nTag '{tag}' pushed! GitHub Actions is now building and publishing guac-mobile-ui.jar:\n"
@@ -115,13 +118,18 @@ def main() -> None:
     parser.add_argument(
         "--release",
         metavar="TAG",
-        help="After a successful build, push commits and tag TAG (e.g. v1.0.0) to publish on GitHub",
+        help="After a successful build, push commits and tag TAG (e.g. v1.0.2) to publish on GitHub",
+    )
+    parser.add_argument(
+        "--notes",
+        metavar="TEXT",
+        help="Optional release notes stored in an annotated git tag for GitHub Releases",
     )
     args = parser.parse_args()
 
     build_jar(args.output.resolve())
     if args.release:
-        publish_release(args.release)
+        publish_release(args.release, args.notes)
 
 
 if __name__ == "__main__":

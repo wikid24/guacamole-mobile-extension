@@ -1,17 +1,18 @@
 # Guac Mobile UI
 
-A touch-friendly mobile overlay extension for [Apache Guacamole](https://guacamole.apache.org/) that makes controlling remote desktops and terminals from a phone or tablet fast and reliable—no awkward edge swipes, broken autocorrect, or missing modifier keys.
+A touch-friendly mobile overlay extension for [Apache Guacamole](https://guacamole.apache.org/) that makes controlling remote desktops and terminals from a phone or tablet fast and reliable—with a draggable floating pill bar, dedicated Backspace button, sticky modifier keys, swipeable navigation/Fn keys, and a two-way clipboard drawer.
 
 ![Guac Mobile UI Overlay](docs/mobile-overlay.png)
 
 ## Features
 
-- **Draggable Top Pill Bar** — Always-accessible floating controls (`Aa`, `⌘ Keys`, `Clip`, `☰ Menu`) you can drag anywhere on screen. Remembers its position across sessions and automatically hides on the Guacamole login and home screens.
-- **Raw Mobile Keyboard Input (`Aa`)** — Opens your phone's native keyboard with autocorrect, auto-capitalization, and spellcheck disabled so keystrokes reach the remote session cleanly without garbled IME text.
-- **Sticky Modifier Keys** — Tap `Ctrl`, `Alt`, `Shift`, or `Win` to latch it (highlighted in blue), then press any key on your phone's keyboard or the key bar to send shortcuts like `Ctrl+C`, `Alt+Tab`, `Win+R`, or `Ctrl+Shift+T`. Modifiers auto-release after the combo is sent.
-- **Swipeable Navigation & Function Keys** — A keyboard-aware bottom bar with quick access to `Esc`, `Tab`, arrow keys (`◀ ▲ ▼ ▶`), `Del`, `Home`, `End`, `PgUp`, `PgDn`, `Ins`, and a toggleable `Fn` row for `F1`–`F12`. Automatically tracks your on-screen keyboard height and compacts when Guacamole's native text input bar is open.
-- **Two-Way Clipboard & Keystroke Typer (`Clip`)** — Open a draggable drawer to sync text between your phone and the remote machine, or type text directly as raw keystrokes when clipboard sync isn't available (such as login screens, VM consoles, or over HTTP).
-- **One-Tap Guacamole Menu (`☰ Menu`)** — Opens Apache Guacamole's built-in sidebar menu with a single tap instead of swiping from the edge of the screen.
+- **Draggable Top Pill Bar** — Always-accessible floating controls (`Aa`, `⌫`, `⌘ Keys`, `📋 Clip`, `☰ Menu`) you can drag anywhere on screen. Remembers its position across sessions and automatically hides on login, disconnect, and status modals.
+- **Dedicated `⌫` Backspace Button** — Instant, hold-to-repeat Backspace right in the top pill bar (and in the keys bar) that keeps your mobile keyboard open—no fighting unreliable mobile keyboard backspace events.
+- **Raw Mobile Keyboard Input (`Aa`)** — Opens your phone's keyboard without shifting or resizing the remote desktop display, with autocorrect/spellcheck hints disabled and clean stateless character forwarding.
+- **Sticky Modifier Keys** — Tap `Ctrl`, `Alt`, `Shift`, or `⊞ Win` to latch it (highlighted in blue), then press any key on your phone's keyboard or the key bar to send combos like `Ctrl+C`, `Alt+Tab`, `Win+R`, or `Ctrl+Alt+Del`. Modifiers auto-release after the combo is sent.
+- **Swipeable Navigation & Function Keys** — A keyboard-aware bottom bar with quick access to `Esc`, `Tab`, arrow keys (`◀ ▲ ▼ ▶`), `⌫`, `Del`, `Home`, `End`, `PgUp`, `PgDn`, `Ins`, and a toggleable `Fn` row for `F1`–`F12`.
+- **Two-Way Clipboard & Keystroke Typer (`📋 Clip`)** — Open a draggable drawer to push/pull text with the remote clipboard, or type text directly as raw keystrokes when clipboard sync isn't available (such as login screens, VM consoles, or over HTTP).
+- **Full-Width Mobile Guacamole Menu (`☰ Menu`)** — Opens Apache Guacamole's sidebar menu cleanly across the full mobile screen with full vertical scrolling and the pill bar always accessible on top, without blocking browser "Paste" permission popups.
 
 ![Guac Mobile UI Clipboard Drawer](docs/clipboard-drawer.png)
 
