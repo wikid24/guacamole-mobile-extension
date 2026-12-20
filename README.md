@@ -30,3 +30,8 @@ A touch-friendly mobile overlay extension for [Apache Guacamole](https://guacamo
 3. Restart Guacamole and refresh your browser.
 
 > To verify it loaded, check your Guacamole/Tomcat logs for `Extension "Guac Mobile UI" loaded.` To update or uninstall, replace or remove `guac-mobile-ui.jar` and restart Guacamole.
+
+## Known Issues
+
+- **Android keyboard autocorrect / auto-capitalization:** Some Android virtual keyboards ignore browser `autocorrect="off"` and `autocapitalize="none"` hints, which can alter, auto-capitalize, or duplicate characters sent to the remote session. As a workaround, turn off autocorrect/auto-capitalization in your keyboard settings or use **`📋 Clip` → Type Keys** for exact commands.
+- **Android keyboard Backspace key:** On certain Android keyboards and browsers, pressing the virtual keyboard's Backspace key may not register on the first tap or may require multiple presses. Use the dedicated on-screen **`⌫`** button in the floating top pill bar (or in the special keys bar) instead—it sends Backspace immediately and supports press-and-hold repeat.
