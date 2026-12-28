@@ -1006,6 +1006,7 @@
 
         const nativeBottomHeight = (nativeTi ? nativeTi.height : 0) + (nativeOsk ? nativeOsk.height : 0);
         const barBottom = kbHeight + nativeBottomHeight;
+        bar.classList.toggle('gmui-kb-open', kbHeight > 40);
         bar.style.bottom = barBottom + 'px';
 
         // Keep #guac-menu ending above #gmui-bar when open (or full-height over hidden OSK/text-input when Keys bar is closed),
@@ -1024,6 +1025,13 @@
       const nativeTi = getVisibleNativeTextInput();
       if (!nativeTi) return null;
       return nativeTi.el.querySelector('.target, textarea, input');
+    }
+
+    function scheduleKeyboardSync() {
+      syncLayout();
+      setTimeout(syncLayout, 120);
+      setTimeout(syncLayout, 320);
+      setTimeout(syncLayout, 600);
     }
 
     const typePill = makePill('Aa', {
@@ -1053,20 +1061,19 @@
         try { targetEl.focus({ preventScroll: true }); } catch (_) { targetEl.focus(); }
         setTypePillActive(true);
       }
-      setTimeout(syncLayout, 100);
-      setTimeout(syncLayout, 300);
+      scheduleKeyboardSync();
     });
     typePill.addEventListener('mousedown', (e) => { e.preventDefault(); });
 
     rawImeEl.addEventListener('focus', () => {
       resetPad(true);
       setTypePillActive(true);
-      syncLayout();
+      scheduleKeyboardSync();
     });
 
     rawImeEl.addEventListener('blur', () => {
       setTypePillActive(false);
-      syncLayout();
+      scheduleKeyboardSync();
     });
 
     const keysPill = makePill('\u2318 Keys', {
@@ -1232,6 +1239,8 @@
       window.visualViewport.addEventListener('resize', syncLayout);
       window.visualViewport.addEventListener('scroll', syncLayout);
     }
+    window.addEventListener('resize', syncLayout);
+    window.addEventListener('orientationchange', scheduleKeyboardSync);
 
     const header = document.createElement('div');
     header.className = 'gmui-clip-header';
@@ -1517,7 +1526,8 @@
         setMenuPillActive(isGuacMenuOpen());
         const ti = getVisibleNativeTextInput();
         const osk = getVisibleNativeOSK();
-        const nativeKey = (ti ? ti.height : 0) + ':' + (osk ? osk.height : 0);
+        const kbH = getKeyboardHeight();
+        const nativeKey = (ti ? ti.height : 0) + ':' + (osk ? osk.height : 0) + ':' + kbH;
         if (nativeKey !== lastNativeKey) {
           lastNativeKey = nativeKey;
           syncLayout();
