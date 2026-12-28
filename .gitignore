@@ -3,3 +3,7 @@
 *.jar.sha256
 __pycache__/
 .DS_Store
+dev/
+.env
+.env.local
+

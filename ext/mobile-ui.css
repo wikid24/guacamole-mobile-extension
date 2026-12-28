@@ -79,6 +79,8 @@ html.gmui-mobile .menu.open .menu-body {
   --gmui-btn-active-bg: #3d475c;
   --gmui-accent-bg: #334155;
   --gmui-accent-border: #475569;
+  --gmui-primary-bg: #1d4ed8;
+  --gmui-primary-border: #3b82f6;
   --gmui-selected-bg: #2563eb;
   --gmui-selected-border: #60a5fa;
   --gmui-border: rgba(255, 255, 255, 0.18);
@@ -115,7 +117,24 @@ html.gmui-mobile .menu.open .menu-body {
   gap: 6px;
   z-index: 99995;
   contain: layout style;
-  max-width: calc(100vw - 12px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  max-width: calc(100vw - 8px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  transition: left 140ms ease;
+}
+
+/* On desktop, shift the centered pill bar clear of Guacamole's 480px left sidebar menu when open. */
+html:not(.gmui-mobile).gmui-menu-open #gmui-top-bar:not(.gmui-dragged) {
+  left: max(50%, min(calc(480px + (100vw - 480px) / 2), calc(100vw - 160px)));
+}
+
+/* Collapsed pill mode: hides action pills leaving only the compact handle to free screen space. */
+#gmui-top-bar.gmui-collapsed .gmui-pill {
+  display: none;
+}
+
+#gmui-top-bar.gmui-collapsed #gmui-top-drag {
+  color: var(--gmui-text);
+  border-color: var(--gmui-selected-border);
+  padding: 0 12px;
 }
 
 #gmui-top-drag,
@@ -130,11 +149,13 @@ html.gmui-mobile .menu.open .menu-body {
   align-items: center;
   justify-content: center;
   white-space: nowrap;
+  flex-shrink: 0;
   transition: transform 60ms ease, background-color 100ms ease, border-color 100ms ease;
 }
 
 #gmui-top-drag {
   color: var(--gmui-text-muted);
+  min-width: 34px;
   padding: 0 10px;
   font-weight: 700;
   cursor: grab;
@@ -162,6 +183,13 @@ html.gmui-mobile .menu.open .menu-body {
   background: var(--gmui-selected-bg);
   border-color: var(--gmui-selected-border);
   color: #fff;
+}
+
+.gmui-pill:focus-visible,
+.gmui-btn:focus-visible,
+#gmui-top-drag:focus-visible {
+  outline: 2px solid var(--gmui-selected-border);
+  outline-offset: 2px;
 }
 
 #gmui-bar {
@@ -219,7 +247,7 @@ html.gmui-mobile .menu.open .menu-body {
   overscroll-behavior-x: contain;
   touch-action: pan-x;
   scrollbar-width: none;
-  padding-right: 12px;
+  padding-right: 0;
 }
 
 .gmui-row-scroll::-webkit-scrollbar {
@@ -231,6 +259,15 @@ html.gmui-mobile .menu.open .menu-body {
   min-width: 48px;
   padding: 0 12px;
   touch-action: pan-x;
+}
+
+/* Keep the Fn toggle always reachable on the right edge of Row 2 without scrolling. */
+.gmui-row-scroll .gmui-fn-pin {
+  position: sticky;
+  right: 0;
+  margin-left: auto;
+  z-index: 2;
+  box-shadow: -8px 0 10px -2px var(--gmui-bar-bg);
 }
 
 .gmui-btn {
@@ -260,6 +297,12 @@ html.gmui-mobile .menu.open .menu-body {
   border-color: var(--gmui-accent-border);
 }
 
+.gmui-btn.gmui-primary {
+  background: var(--gmui-primary-bg);
+  border-color: var(--gmui-primary-border);
+  color: #fff;
+}
+
 .gmui-btn.gmui-active,
 .gmui-btn.gmui-accent.gmui-active {
   background: var(--gmui-selected-bg);
@@ -274,7 +317,7 @@ html.gmui-mobile .menu.open .menu-body {
   left: 50%;
   transform: translateX(-50%);
   width: min(500px, calc(100vw - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
-  max-height: calc(100vh - 76px);
+  max-height: calc(100dvh - 68px - var(--gmui-bar-offset, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--gmui-drawer-bg);
@@ -382,6 +425,7 @@ html.gmui-mobile .menu.open .menu-body {
   }
 
   #gmui-top-drag {
+    min-width: 28px;
     padding: 0 6px;
   }
 
@@ -395,7 +439,80 @@ html.gmui-mobile .menu.open .menu-body {
   }
 }
 
+/* Extra-narrow phones (320px - 360px): prevent top pill bar from ever overflowing horizontally. */
+@media (max-width: 370px) {
+  #gmui-top-bar {
+    gap: 2px;
+  }
+
+  #gmui-top-drag {
+    min-width: 24px;
+    padding: 0 5px;
+    font-size: 11px;
+  }
+
+  .gmui-pill {
+    padding: 0 5px;
+    font-size: 10.5px;
+    min-height: 38px;
+  }
+}
+
+@media (max-width: 345px) {
+  #gmui-top-drag {
+    min-width: 20px;
+    padding: 0 4px;
+    font-size: 10px;
+  }
+
+  .gmui-pill {
+    padding: 0 3.5px;
+    font-size: 9.5px;
+  }
+}
+
+/* Short landscape viewports (phones turned sideways): reclaim vertical desktop space. */
+@media (max-height: 480px) {
+  #gmui-top-bar {
+    top: calc(4px + env(safe-area-inset-top, 0px));
+  }
+
+  #gmui-top-drag,
+  .gmui-pill {
+    min-height: 36px;
+  }
+
+  #gmui-bar {
+    padding-top: 4px;
+    padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+    gap: 4px;
+  }
+
+  .gmui-btn {
+    min-height: 36px;
+    font-size: 12px;
+  }
+
+  #gmui-clip-drawer {
+    top: calc(46px + env(safe-area-inset-top, 0px));
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  #gmui-clip-text {
+    min-height: 54px;
+    padding: 6px 8px;
+    font-size: 14px;
+  }
+
+  .gmui-close-btn {
+    min-width: 34px;
+    min-height: 34px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  #gmui-top-bar,
   #gmui-top-drag,
   .gmui-pill,
   .gmui-btn {

@@ -32,16 +32,16 @@
   ];
 
   const NAV_KEYS = [
-    ['\u25C0', KEYSYMS.LEFT, 'Left arrow'],
-    ['\u25B2', KEYSYMS.UP, 'Up arrow'],
-    ['\u25BC', KEYSYMS.DOWN, 'Down arrow'],
-    ['\u25B6', KEYSYMS.RIGHT, 'Right arrow'],
+    ['\u25C0', KEYSYMS.LEFT, 'Left arrow', true],
+    ['\u25B2', KEYSYMS.UP, 'Up arrow', true],
+    ['\u25BC', KEYSYMS.DOWN, 'Down arrow', true],
+    ['\u25B6', KEYSYMS.RIGHT, 'Right arrow', true],
     ['\u232B', KEYSYMS.BS, 'Backspace', true],
-    ['Del', KEYSYMS.DEL, 'Delete'],
+    ['Del', KEYSYMS.DEL, 'Delete', true],
     ['Home', KEYSYMS.HOME, 'Home'],
     ['End', KEYSYMS.END, 'End'],
-    ['PgUp', KEYSYMS.PGUP, 'Page Up'],
-    ['PgDn', KEYSYMS.PGDN, 'Page Down'],
+    ['PgUp', KEYSYMS.PGUP, 'Page Up', true],
+    ['PgDn', KEYSYMS.PGDN, 'Page Down', true],
     ['Ins', KEYSYMS.INS, 'Insert']
   ];
 
@@ -206,7 +206,9 @@
   function getKeyboardHeight() {
     const vv = window.visualViewport;
     if (vv) {
-      return Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
+      // Scale-aware height so pinch-zooming into the remote desktop never masquerades as an open keyboard.
+      const scaledHeight = vv.height * (vv.scale || 1);
+      return Math.max(0, Math.round(window.innerHeight - scaledHeight));
     }
     return 0;
   }
@@ -214,14 +216,15 @@
   function getViewportBounds() {
     const kbHeight = getKeyboardHeight();
     const vv = window.visualViewport;
-    if (vv) {
+    if (vv && (vv.scale || 1) <= 1.01) {
       const visibleHeight = Math.min(vv.height, Math.max(160, window.innerHeight - kbHeight));
       return { left: vv.offsetLeft, top: vv.offsetTop, width: vv.width, height: visibleHeight };
     }
     return { left: 0, top: 0, width: window.innerWidth, height: Math.max(160, window.innerHeight - kbHeight) };
   }
 
-  function makeDraggable(targetEl, handleEl, storageKey) {
+  function makeDraggable(targetEl, handleEl, storageKey, opts) {
+    const options = opts || {};
     let pointerId = null;
     let moved = false;
     let startX = 0;
@@ -229,9 +232,13 @@
     let origLeft = 0;
     let origTop = 0;
     let reclampQueued = false;
+    let pendingSavedPos = null;
+    let lastTapTs = 0;
 
     function clampAndApply(left, top) {
       const rect = targetEl.getBoundingClientRect();
+      // Never clamp while hidden (display: none reports 0x0 and strands the bar off-screen).
+      if (rect.width <= 0 || rect.height <= 0) return null;
       const vp = getViewportBounds();
       const pad = 4;
       const minLeft = vp.left + pad;
@@ -246,14 +253,43 @@
       targetEl.style.right = 'auto';
       targetEl.style.bottom = 'auto';
       targetEl.style.transform = 'none';
+      targetEl.classList.add('gmui-dragged');
       return { left: clampedLeft, top: clampedTop };
+    }
+
+    function resetPosition() {
+      pendingSavedPos = null;
+      targetEl.style.left = '';
+      targetEl.style.top = '';
+      targetEl.style.right = '';
+      targetEl.style.bottom = '';
+      targetEl.style.transform = '';
+      targetEl.classList.remove('gmui-dragged');
+      if (storageKey) {
+        try { localStorage.removeItem(storageKey); } catch (_) {}
+      }
+    }
+
+    function applyPendingOrReclamp() {
+      if (pendingSavedPos) {
+        const applied = clampAndApply(pendingSavedPos.left, pendingSavedPos.top);
+        if (applied) pendingSavedPos = null;
+        return;
+      }
+      if (targetEl.style.transform === 'none') {
+        const rect = targetEl.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          clampAndApply(rect.left, rect.top);
+        }
+      }
     }
 
     if (storageKey) {
       try {
         const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
         if (saved && typeof saved.left === 'number' && typeof saved.top === 'number') {
-          requestAnimationFrame(() => clampAndApply(saved.left, saved.top));
+          pendingSavedPos = { left: saved.left, top: saved.top };
+          requestAnimationFrame(applyPendingOrReclamp);
         }
       } catch (_) {}
     }
@@ -279,6 +315,7 @@
       const dy = e.clientY - startY;
       if (!moved && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
       moved = true;
+      pendingSavedPos = null;
       clampAndApply(origLeft + dx, origTop + dy);
       e.preventDefault();
     });
@@ -289,25 +326,45 @@
         try { handleEl.releasePointerCapture(pointerId); } catch (_) {}
       }
       pointerId = null;
-      if (moved && storageKey) {
-        const pos = clampAndApply(origLeft + (e.clientX - startX), origTop + (e.clientY - startY));
-        try { localStorage.setItem(storageKey, JSON.stringify(pos)); } catch (_) {}
+      if (moved) {
+        if (storageKey) {
+          const pos = clampAndApply(origLeft + (e.clientX - startX), origTop + (e.clientY - startY));
+          if (pos) {
+            try { localStorage.setItem(storageKey, JSON.stringify(pos)); } catch (_) {}
+          }
+        }
+      } else if (e.type === 'pointerup') {
+        const now = Date.now();
+        if (now - lastTapTs < 320 && targetEl.classList.contains('gmui-dragged')) {
+          lastTapTs = 0;
+          resetPosition();
+          if (typeof options.onReset === 'function') options.onReset();
+        } else {
+          lastTapTs = now;
+          if (typeof options.onShortTap === 'function') {
+            options.onShortTap();
+            requestAnimationFrame(applyPendingOrReclamp);
+          }
+        }
       }
       moved = false;
     }
 
     handleEl.addEventListener('pointerup', endDrag);
     handleEl.addEventListener('pointercancel', endDrag);
+    // Prevent a phantom synthetic `click` after touch `pointerup` from hitting a sibling pill
+    // that just expanded into the tap coordinates (e.g., expanding a collapsed toolbar).
+    handleEl.addEventListener('touchend', (e) => {
+      if (e.target && e.target.closest('button') && e.target !== handleEl) return;
+      e.preventDefault();
+    }, { passive: false });
 
     function scheduleReclamp() {
-      if (reclampQueued || targetEl.style.transform !== 'none') return;
+      if (reclampQueued) return;
       reclampQueued = true;
       requestAnimationFrame(() => {
         reclampQueued = false;
-        if (targetEl.style.transform === 'none') {
-          const rect = targetEl.getBoundingClientRect();
-          clampAndApply(rect.left, rect.top);
-        }
+        applyPendingOrReclamp();
       });
     }
 
@@ -316,6 +373,8 @@
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', scheduleReclamp);
     }
+
+    return { reclamp: scheduleReclamp, reset: resetPosition };
   }
 
   function getInjector() {
@@ -420,6 +479,27 @@
       return null;
     }
     return { el: ti, height: Math.ceil(rect.height) };
+  }
+
+  function getVisibleNativeOSK() {
+    const scope = getClientMenuScope();
+    if (scope) {
+      if (scope.showOSK === false) return null;
+      if (scope.menu && typeof scope.menu.inputMethod === 'string' && scope.menu.inputMethod !== 'osk') {
+        return null;
+      }
+    }
+    const osk = document.querySelector('.osk');
+    if (!osk || osk.classList.contains('ng-hide')) return null;
+    const style = window.getComputedStyle(osk);
+    if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity) < 0.05) {
+      return null;
+    }
+    const rect = osk.getBoundingClientRect();
+    if (rect.height <= 0 || rect.width <= 0 || rect.top >= window.innerHeight - 2 || rect.bottom <= 2) {
+      return null;
+    }
+    return { el: osk, height: Math.ceil(rect.height) };
   }
 
   function extractTextFromClipboardData(payload) {
@@ -828,10 +908,12 @@
     topBar.setAttribute('role', 'toolbar');
     topBar.setAttribute('aria-label', 'Guac Mobile UI Controls');
 
-    const dragHandle = document.createElement('div');
+    const dragHandle = document.createElement('button');
+    dragHandle.type = 'button';
     dragHandle.id = 'gmui-top-drag';
-    dragHandle.title = 'Drag to reposition';
-    dragHandle.setAttribute('aria-label', 'Drag toolbar');
+    dragHandle.title = 'Drag to move \u2022 Tap to collapse \u2022 Double-tap to recenter';
+    dragHandle.setAttribute('aria-label', 'Drag or collapse toolbar');
+    dragHandle.setAttribute('aria-expanded', 'true');
     dragHandle.textContent = '\u22EE\u22EE';
 
     function makePill(label, opts, onTap) {
@@ -857,6 +939,9 @@
     drawer.setAttribute('role', 'dialog');
     drawer.setAttribute('aria-label', 'Clipboard and Text Input');
 
+    let topBarDrag = null;
+    let drawerDrag = null;
+
     function setTypePillActive(active) {
       typePill.classList.toggle('gmui-active', active);
       typePill.setAttribute('aria-pressed', String(active));
@@ -865,6 +950,17 @@
     function setMenuPillActive(active) {
       menuPill.classList.toggle('gmui-active', active);
       menuPill.setAttribute('aria-pressed', String(active));
+      document.documentElement.classList.toggle('gmui-menu-open', active);
+    }
+
+    function closeGuacMenuIfOpen() {
+      const scope = getClientMenuScope();
+      if (scope && scope.menu && scope.menu.shown) {
+        safeApply(scope, () => { scope.menu.shown = false; });
+        setMenuPillActive(false);
+        return true;
+      }
+      return false;
     }
 
     let everSawKeyboardHeight = false;
@@ -879,32 +975,50 @@
         const kbHeight = getKeyboardHeight();
         if (kbHeight > 40) everSawKeyboardHeight = true;
 
+        const nativeTarget = getNativeTextInputTarget();
         if (kbHeight === 0 && lastKbHeight > 40) {
           setTypePillActive(false);
-        } else if (document.activeElement === rawImeEl && kbHeight > 40) {
+        } else if ((document.activeElement === rawImeEl || (nativeTarget && document.activeElement === nativeTarget)) && kbHeight > 40) {
           setTypePillActive(true);
+        } else if (
+          kbHeight === 0 &&
+          typePill.classList.contains('gmui-active') &&
+          document.activeElement !== rawImeEl &&
+          (!nativeTarget || document.activeElement !== nativeTarget)
+        ) {
+          setTypePillActive(false);
         }
         lastKbHeight = kbHeight;
 
         const nativeTi = getVisibleNativeTextInput();
-        const nativeOpen = !!nativeTi;
+        const nativeOsk = getVisibleNativeOSK();
+        const nativeOpen = !!(nativeTi || nativeOsk);
         if (nativeOpen !== compactMode) {
           compactMode = nativeOpen;
           bar.classList.toggle('gmui-compact', compactMode);
           renderRow2();
         }
 
-        const tiHeight = nativeTi ? nativeTi.height : 0;
-        const barBottom = kbHeight + tiHeight;
+        const nativeBottomHeight = (nativeTi ? nativeTi.height : 0) + (nativeOsk ? nativeOsk.height : 0);
+        const barBottom = kbHeight + nativeBottomHeight;
         bar.style.bottom = barBottom + 'px';
 
-        // Keep #guac-menu ending above #gmui-bar (when open) so Display options are never blocked.
+        // Keep #guac-menu ending above #gmui-bar when open (or full-height over hidden OSK/text-input when Keys bar is closed),
+        // and keep #gmui-clip-drawer strictly above both native panels and #gmui-bar.
         const barHeight = barVisible ? Math.ceil(bar.getBoundingClientRect().height || 0) : 0;
-        document.documentElement.style.setProperty('--gmui-bar-offset', (barBottom + barHeight) + 'px');
+        const menuBottomOffset = barVisible ? (barBottom + barHeight) : kbHeight;
+        document.documentElement.style.setProperty('--gmui-bar-offset', menuBottomOffset + 'px');
 
         const visibleHeight = Math.max(160, window.innerHeight - kbHeight);
-        drawer.style.maxHeight = Math.max(160, visibleHeight - 68) + 'px';
+        const drawerTopReserve = window.innerHeight <= 480 ? 52 : 68;
+        drawer.style.maxHeight = Math.max(120, visibleHeight - drawerTopReserve - nativeBottomHeight - barHeight) + 'px';
       });
+    }
+
+    function getNativeTextInputTarget() {
+      const nativeTi = getVisibleNativeTextInput();
+      if (!nativeTi) return null;
+      return nativeTi.el.querySelector('.target, textarea, input');
     }
 
     const typePill = makePill('Aa', {
@@ -913,18 +1027,25 @@
       keepFocus: false,
       toggle: true
     }, () => {
+      const nativeTarget = getNativeTextInputTarget();
+      const targetEl = nativeTarget || rawImeEl;
       const kbHeight = getKeyboardHeight();
       const kbOpen = everSawKeyboardHeight
         ? kbHeight > 40
-        : (document.activeElement === rawImeEl && typePill.classList.contains('gmui-active'));
+        : (document.activeElement === targetEl && typePill.classList.contains('gmui-active'));
 
       if (kbOpen) {
-        rawImeEl.blur();
+        if (document.activeElement === targetEl) targetEl.blur();
+        if (rawImeEl && document.activeElement === rawImeEl) rawImeEl.blur();
         setTypePillActive(false);
       } else {
-        resetPad(true);
-        if (document.activeElement === rawImeEl) rawImeEl.blur();
-        try { rawImeEl.focus({ preventScroll: true }); } catch (_) { rawImeEl.focus(); }
+        closeGuacMenuIfOpen();
+        setDrawerOpen(false);
+        if (targetEl === rawImeEl) {
+          resetPad(true);
+          if (document.activeElement === rawImeEl) rawImeEl.blur();
+        }
+        try { targetEl.focus({ preventScroll: true }); } catch (_) { targetEl.focus(); }
         setTypePillActive(true);
       }
       setTimeout(syncLayout, 100);
@@ -957,6 +1078,7 @@
     });
 
     function setDrawerOpen(open) {
+      if (open) closeGuacMenuIfOpen();
       drawer.classList.toggle('gmui-open', open);
       clipPill.classList.toggle('gmui-active', open);
       clipPill.setAttribute('aria-pressed', String(open));
@@ -964,7 +1086,16 @@
         if (document.activeElement && document.activeElement !== clipText) {
           document.activeElement.blur();
         }
-        setTimeout(() => clipText.focus(), 30);
+        syncLayout();
+        if (drawerDrag) drawerDrag.reclamp();
+        if (!clipText.value && cachedRemoteClipboard) {
+          setStatus('Remote clipboard ready \u2014 tap Pull Remote.');
+        }
+        // On desktop, focus immediately for quick Ctrl+V / typing. On mobile, let the user
+        // choose between tapping Pull Remote or tapping the textarea (avoids keyboard slamming open).
+        if (!IS_MOBILE) {
+          setTimeout(() => clipText.focus(), 30);
+        }
       } else {
         clipText.blur();
       }
@@ -1018,13 +1149,21 @@
       toggle: false
     }, () => tapKey(KEYSYMS.BS));
 
-    topBar.append(dragHandle, typePill, bsPill, keysPill, clipPill, menuPill);
+    if (IS_MOBILE) {
+      topBar.append(dragHandle, typePill, bsPill, keysPill, clipPill, menuPill);
+    } else {
+      // Desktop browsers have a physical keyboard; omitting Aa & Backspace keeps the bar
+      // sleek and prevents accidental focus-trapping in the hidden mobile IME textarea.
+      topBar.append(dragHandle, keysPill, clipPill, menuPill);
+    }
 
     function makeKeyBtn(label, onTap, opts) {
       const o = opts || {};
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'gmui-btn' + (o.accent ? ' gmui-accent' : '') + (o.extraClass ? ' ' + o.extraClass : '');
+      b.className = 'gmui-btn' +
+        (o.primary ? ' gmui-primary' : (o.accent ? ' gmui-accent' : '')) +
+        (o.extraClass ? ' ' + o.extraClass : '');
       b.textContent = label;
       if (o.ariaLabel) b.setAttribute('aria-label', o.ariaLabel);
       if (o.mod) {
@@ -1041,7 +1180,10 @@
 
     const row1 = document.createElement('div');
     row1.className = 'gmui-row gmui-row-fixed';
-    row1.appendChild(makeKeyBtn('Esc', () => tapKey(KEYSYMS.ESC), { ariaLabel: 'Escape' }));
+    row1.appendChild(makeKeyBtn('Esc', () => {
+      if (closeGuacMenuIfOpen()) return;
+      tapKey(KEYSYMS.ESC);
+    }, { ariaLabel: 'Escape' }));
     row1.appendChild(makeKeyBtn('Tab', () => tapKey(KEYSYMS.TAB), { ariaLabel: 'Tab' }));
     MODIFIERS.forEach((mod) => {
       row1.appendChild(makeKeyBtn(
@@ -1072,7 +1214,7 @@
         fnMode = !fnMode;
         renderRow2();
         row2.scrollLeft = 0;
-      }, { accent: true, ariaLabel: 'Toggle Function keys' });
+      }, { accent: true, extraClass: 'gmui-fn-pin', ariaLabel: 'Toggle Function keys' });
       fnBtn.classList.toggle('gmui-active', fnMode);
       fnBtn.setAttribute('aria-pressed', String(fnMode));
       row2.appendChild(fnBtn);
@@ -1108,6 +1250,13 @@
 
     ['keydown', 'keyup', 'keypress'].forEach((evName) => {
       window.addEventListener(evName, (e) => {
+        if (evName === 'keydown' && e.key === 'Escape' && drawer.classList.contains('gmui-open')) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          e.stopPropagation();
+          setDrawerOpen(false);
+          return;
+        }
         if (document.activeElement === clipText || e.target === clipText) {
           e.stopImmediatePropagation();
           e.stopPropagation();
@@ -1133,13 +1282,14 @@
       makeKeyBtn('Push Remote', () => {
         if (!clipText.value) return setStatus('Nothing to send.');
         setStatus(sendRemoteClipboard(clipText.value) ? 'Sent to remote clipboard.' : 'No active remote session.');
-      }, { accent: true, allowFocus: true }),
+      }, { primary: true, allowFocus: true }),
       makeKeyBtn('Type Keys', () => {
         if (!clipText.value) return setStatus('Nothing to type.');
+        closeGuacMenuIfOpen();
         releaseAllSticky();
         typeTextKeys(clipText.value);
         setStatus('Typed ' + clipText.value.length + ' characters as keystrokes.');
-      }, { accent: true, allowFocus: true }),
+      }, { primary: true, allowFocus: true }),
       makeKeyBtn('Pull Remote', () => {
         readRemoteClipboard().then((txt) => {
           if (!txt) return setStatus('Remote clipboard is empty (copy something on the remote host first).');
@@ -1177,8 +1327,17 @@
     document.addEventListener('fullscreenchange', syncFullscreenHost);
     document.addEventListener('webkitfullscreenchange', syncFullscreenHost);
 
-    makeDraggable(topBar, dragHandle, 'gmui_topbar_pos');
-    makeDraggable(drawer, header, null);
+    function setCollapsed(collapsed) {
+      topBar.classList.toggle('gmui-collapsed', collapsed);
+      dragHandle.textContent = collapsed ? '\u22EE\u22EE \u203A' : '\u22EE\u22EE';
+      dragHandle.setAttribute('aria-expanded', String(!collapsed));
+    }
+
+    topBarDrag = makeDraggable(topBar, dragHandle, 'gmui_topbar_pos', {
+      onShortTap: () => setCollapsed(!topBar.classList.contains('gmui-collapsed')),
+      onReset: () => setCollapsed(false)
+    });
+    drawerDrag = makeDraggable(drawer, header, null);
 
     // Patch Guacamole's clipboardService so unsolicited clipboard reads (on connect, window focus,
     // or opening #guac-menu via Ctrl+Alt+Shift / Menu pill) do NOT call navigator.clipboard.readText(),
@@ -1241,13 +1400,17 @@
           }
         });
 
-        // Keep Menu pill state synced even if user opens/closes menu by edge-swipe or shortcut.
+        // Keep Menu pill state synced even if user opens/closes menu by edge-swipe or shortcut,
+        // and immediately re-sync bottom layout when menu closes (e.g. after switching inputMethod).
         rootScope.$on('guacMenuShown', (_evt, shown) => {
           setMenuPillActive(!!shown);
           if (shown) {
             if (rawImeEl && document.activeElement === rawImeEl) rawImeEl.blur();
             setDrawerOpen(false);
           }
+          syncLayout();
+          setTimeout(syncLayout, 60);
+          setTimeout(syncLayout, 250);
         });
 
         // Clean up state immediately when navigating away from a client route.
@@ -1273,7 +1436,29 @@
     window.addEventListener('blur', releaseAllSticky);
 
     let wasShown = false;
-    let lastNativeOpen = false;
+    let lastNativeKey = '';
+
+    function hookClientScopeWatch() {
+      const scope = getClientMenuScope();
+      if (!scope || scope._gmuiInputWatched || typeof scope.$watch !== 'function') return;
+      scope._gmuiInputWatched = true;
+      // Read-only watches: keep Menu pill, desktop menu-clearance, and Keys dock 100% in sync
+      // the instant Guacamole opens/closes #guac-menu or switches None / Text input / OSK.
+      scope.$watch('menu.shown', (shown) => {
+        setMenuPillActive(!!shown);
+        if (shown) {
+          if (rawImeEl && document.activeElement === rawImeEl) rawImeEl.blur();
+          setDrawerOpen(false);
+        }
+        syncLayout();
+        setTimeout(syncLayout, 60);
+      });
+      scope.$watch('menu.inputMethod', () => {
+        syncLayout();
+        setTimeout(syncLayout, 60);
+        setTimeout(syncLayout, 220);
+      });
+    }
 
     function updateVisibility() {
       hookAngularEvents();
@@ -1284,11 +1469,13 @@
         wasShown = show;
         root.style.display = show ? '' : 'none';
         if (show) {
+          hookClientScopeWatch();
           neutralizeGuacInputSinks();
           setTimeout(neutralizeGuacInputSinks, 100);
           setTimeout(neutralizeGuacInputSinks, 400);
           setMenuPillActive(isGuacMenuOpen());
           setWakeLock(true);
+          if (topBarDrag) topBarDrag.reclamp();
           syncLayout();
         } else {
           cachedClient = null;
@@ -1304,11 +1491,14 @@
       }
 
       if (show) {
+        hookClientScopeWatch();
         neutralizeGuacInputSinks();
         setMenuPillActive(isGuacMenuOpen());
-        const nativeOpen = !!getVisibleNativeTextInput();
-        if (nativeOpen !== lastNativeOpen) {
-          lastNativeOpen = nativeOpen;
+        const ti = getVisibleNativeTextInput();
+        const osk = getVisibleNativeOSK();
+        const nativeKey = (ti ? ti.height : 0) + ':' + (osk ? osk.height : 0);
+        if (nativeKey !== lastNativeKey) {
+          lastNativeKey = nativeKey;
           syncLayout();
         }
       }

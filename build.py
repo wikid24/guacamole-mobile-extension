@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -13,6 +14,30 @@ import zipfile
 ROOT = pathlib.Path(__file__).resolve().parent
 EXT_DIR = ROOT / "ext"
 DEFAULT_OUT = ROOT / "guac-mobile-ui.jar"
+LOCAL_ENV = ROOT / "dev" / ".env.local"
+
+
+def read_local_env_var(name: str) -> str | None:
+    if os.environ.get(name):
+        return os.environ[name]
+    if not LOCAL_ENV.is_file():
+        return None
+    for raw in LOCAL_ENV.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        if k.strip() == name:
+            return v.strip().strip('"').strip("'")
+    return None
+
+
+def deploy_jar(jar_path: pathlib.Path, deploy_dir: pathlib.Path) -> None:
+    if not deploy_dir.is_dir():
+        sys.exit(f"Error: deploy directory not reachable: {deploy_dir}")
+    dest = deploy_dir / jar_path.name
+    shutil.copy2(jar_path, dest)
+    print(f"Copied:  {dest}")
 
 
 def run(cmd: list[str], capture: bool = False) -> subprocess.CompletedProcess:
@@ -116,6 +141,17 @@ def main() -> None:
         help="Output .jar path (default: ./guac-mobile-ui.jar)",
     )
     parser.add_argument(
+        "--deploy-dir",
+        type=pathlib.Path,
+        default=None,
+        help="Optional directory to copy the built .jar to (defaults to GUAC_DEPLOY_DIR env / dev/.env.local)",
+    )
+    parser.add_argument(
+        "--no-deploy",
+        action="store_true",
+        help="Skip copying the built .jar to GUAC_DEPLOY_DIR",
+    )
+    parser.add_argument(
         "--release",
         metavar="TAG",
         help="After a successful build, push commits and tag TAG (e.g. v1.0.2) to publish on GitHub",
@@ -127,7 +163,16 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    build_jar(args.output.resolve())
+    built_jar = build_jar(args.output.resolve())
+    if not args.no_deploy:
+        deploy_target = args.deploy_dir
+        if deploy_target is None:
+            env_dir = read_local_env_var("GUAC_DEPLOY_DIR")
+            if env_dir:
+                deploy_target = pathlib.Path(env_dir)
+        if deploy_target is not None:
+            deploy_jar(built_jar, deploy_target)
+
     if args.release:
         publish_release(args.release, args.notes)
 
