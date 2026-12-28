@@ -475,7 +475,7 @@
       return null;
     }
     const rect = ti.getBoundingClientRect();
-    if (rect.height <= 0 || rect.width <= 0 || rect.top >= window.innerHeight - 2 || rect.bottom <= 2) {
+    if (rect.height <= 0 || rect.width <= 0) {
       return null;
     }
     return { el: ti, height: Math.ceil(rect.height) };
@@ -496,7 +496,7 @@
       return null;
     }
     const rect = osk.getBoundingClientRect();
-    if (rect.height <= 0 || rect.width <= 0 || rect.top >= window.innerHeight - 2 || rect.bottom <= 2) {
+    if (rect.height <= 0 || rect.width <= 0) {
       return null;
     }
     return { el: osk, height: Math.ceil(rect.height) };
@@ -970,7 +970,40 @@
 
     let everSawKeyboardHeight = false;
     let lastKbHeight = 0;
+    let currentBottomOcclusion = 0;
     let layoutQueued = false;
+
+    function syncPanRunway(bottomOcclusion) {
+      if (!IS_MOBILE) return;
+      const occ = Math.max(0, Math.round(bottomOcclusion || 0));
+      currentBottomOcclusion = occ;
+      document.documentElement.classList.toggle('gmui-pan-runway', occ > 0);
+      document.querySelectorAll('.client-main.main').forEach((mainEl) => {
+        let spacer = mainEl.querySelector('.gmui-scroll-spacer');
+        if (occ <= 0) {
+          if (spacer && spacer.style.height !== '0px') {
+            spacer.style.height = '0px';
+            if (cachedManagedClient && cachedManagedClient.clientProperties) {
+              cachedManagedClient.clientProperties.scrollTop = mainEl.scrollTop;
+            }
+          }
+          return;
+        }
+        if (!spacer) {
+          spacer = document.createElement('div');
+          spacer.className = 'gmui-scroll-spacer';
+          spacer.setAttribute('aria-hidden', 'true');
+          mainEl.appendChild(spacer);
+        }
+        const displayOuter = mainEl.querySelector('.displayOuter');
+        const mainRect = mainEl.getBoundingClientRect();
+        const visibleBottom = Math.max(80, window.innerHeight - occ - mainRect.top - 16);
+        const hiddenBottom = Math.max(0, mainEl.clientHeight - visibleBottom);
+        const contentH = Math.max(mainEl.clientHeight, displayOuter ? displayOuter.scrollHeight : 0);
+        const targetH = Math.ceil(contentH + hiddenBottom) + 'px';
+        if (spacer.style.height !== targetH) spacer.style.height = targetH;
+      });
+    }
 
     function syncLayout() {
       if (layoutQueued) return;
@@ -997,16 +1030,28 @@
 
         const nativeTi = getVisibleNativeTextInput();
         const nativeOsk = getVisibleNativeOSK();
-        const nativeOpen = !!(nativeTi || nativeOsk);
+        const nativeTiHeight = nativeTi ? nativeTi.height : 0;
+        const nativeOskHeight = nativeOsk ? nativeOsk.height : 0;
+        const kbOpenNow = kbHeight > 40;
+
+        // Expose keyboard height and native Text-Input state to CSS so Guacamole's .text-input row
+        // always floats directly above the open Android keyboard (even while .viewport stays 100lvh).
+        document.documentElement.classList.toggle('gmui-native-ti', nativeTiHeight > 0);
+        document.documentElement.style.setProperty('--gmui-kb-height', kbHeight + 'px');
+
+        const nativeOpen = nativeTiHeight > 0 || (nativeOskHeight > 0 && !kbOpenNow);
         if (nativeOpen !== compactMode) {
           compactMode = nativeOpen;
           bar.classList.toggle('gmui-compact', compactMode);
           renderRow2();
         }
 
-        const nativeBottomHeight = (nativeTi ? nativeTi.height : 0) + (nativeOsk ? nativeOsk.height : 0);
-        const barBottom = kbHeight + nativeBottomHeight;
-        bar.classList.toggle('gmui-kb-open', kbHeight > 40);
+        // In Text input mode, .text-input lifts above the keyboard so #gmui-bar sits at kbHeight + tiHeight.
+        // In OSK mode, .osk stays anchored at bottom: 0 (covered when the soft keyboard opens) so #gmui-bar
+        // sits above whichever is taller: max(kbHeight, oskHeight).
+        const baseBottom = Math.max(kbHeight, nativeOskHeight);
+        const barBottom = baseBottom + nativeTiHeight;
+        bar.classList.toggle('gmui-kb-open', kbOpenNow);
         bar.style.bottom = barBottom + 'px';
 
         // Keep #guac-menu ending above #gmui-bar when open (or full-height over hidden OSK/text-input when Keys bar is closed),
@@ -1015,9 +1060,11 @@
         const menuBottomOffset = barVisible ? (barBottom + barHeight) : kbHeight;
         document.documentElement.style.setProperty('--gmui-bar-offset', menuBottomOffset + 'px');
 
-        const visibleHeight = Math.max(160, window.innerHeight - kbHeight);
         const drawerTopReserve = window.innerHeight <= 480 ? 52 : 68;
-        drawer.style.maxHeight = Math.max(120, visibleHeight - drawerTopReserve - nativeBottomHeight - barHeight) + 'px';
+        const drawerBottomReserve = barVisible ? (barBottom + barHeight) : barBottom;
+        drawer.style.maxHeight = Math.max(120, window.innerHeight - drawerTopReserve - drawerBottomReserve) + 'px';
+
+        syncPanRunway(drawerBottomReserve);
       });
     }
 
@@ -1032,6 +1079,7 @@
       setTimeout(syncLayout, 120);
       setTimeout(syncLayout, 320);
       setTimeout(syncLayout, 600);
+      setTimeout(syncLayout, 1000);
     }
 
     const typePill = makePill('Aa', {
@@ -1054,10 +1102,10 @@
       } else {
         closeGuacMenuIfOpen();
         setDrawerOpen(false);
-        if (targetEl === rawImeEl) {
-          resetPad(true);
-          if (document.activeElement === rawImeEl) rawImeEl.blur();
-        }
+        if (targetEl === rawImeEl) resetPad(true);
+        // Blur before re-focusing so Android always re-opens the soft keyboard even if
+        // the element retained focus after being dismissed with Back/down-chevron.
+        if (document.activeElement === targetEl) targetEl.blur();
         try { targetEl.focus({ preventScroll: true }); } catch (_) { targetEl.focus(); }
         setTypePillActive(true);
       }
@@ -1075,6 +1123,23 @@
       setTypePillActive(false);
       scheduleKeyboardSync();
     });
+
+    // Keep .text-input positioning synced when user taps directly inside Guacamole's textbox
+    // (without marking Aa active until the soft keyboard actually opens via syncLayout).
+    document.addEventListener('focusin', (e) => {
+      const t = e.target;
+      if (t && t.closest && t.closest('.text-input')) {
+        scheduleKeyboardSync();
+      }
+    }, true);
+
+    document.addEventListener('focusout', (e) => {
+      const t = e.target;
+      if (t && t.closest && t.closest('.text-input')) {
+        setTypePillActive(false);
+        scheduleKeyboardSync();
+      }
+    }, true);
 
     const keysPill = makePill('\u2318 Keys', {
       title: 'Toggle special keys bar',
@@ -1442,6 +1507,32 @@
           if (rawImeEl && document.activeElement === rawImeEl) rawImeEl.blur();
         });
 
+        // When bottom overlays (Android keyboard, .text-input, .osk, or #gmui-bar) cover the lower
+        // viewport on mobile, pan .client-main.main higher as the user drags their mouse cursor past
+        // the top edge of the keyboard/dock so zoomed-in terminals stay cleanly visible above it.
+        const adjustPanForBottomOcclusion = (_evt, mouseEvent) => {
+          if (!IS_MOBILE || currentBottomOcclusion <= 0 || !mouseEvent || !mouseEvent.state) return;
+          const mainEl = document.querySelector('.client-tile.focused .client-main.main') ||
+            document.querySelector('.client-main.main');
+          if (!mainEl) return;
+          const displayEl = mainEl.querySelector('.display');
+          if (!displayEl) return;
+
+          syncPanRunway(currentBottomOcclusion);
+
+          const mainRect = mainEl.getBoundingClientRect();
+          const visibleBottom = Math.max(80, window.innerHeight - currentBottomOcclusion - mainRect.top - 16);
+          const cursorY = mouseEvent.state.y + displayEl.offsetTop - mainEl.scrollTop;
+          if (cursorY > visibleBottom) {
+            mainEl.scrollTop += (cursorY - visibleBottom);
+            if (cachedManagedClient && cachedManagedClient.clientProperties) {
+              cachedManagedClient.clientProperties.scrollTop = mainEl.scrollTop;
+            }
+          }
+        };
+        rootScope.$on('guacClientMouseMove', adjustPanForBottomOcclusion);
+        rootScope.$on('guacClientMouseDown', adjustPanForBottomOcclusion);
+
         angularHooked = true;
       } catch (_) {}
     }
@@ -1487,6 +1578,11 @@
         syncLayout();
         setTimeout(syncLayout, 60);
         setTimeout(syncLayout, 220);
+      });
+      scope.$watch('focusedClient.clientProperties.scale', () => {
+        if (IS_MOBILE && currentBottomOcclusion > 0) {
+          requestAnimationFrame(() => syncPanRunway(currentBottomOcclusion));
+        }
       });
     }
 

@@ -20,6 +20,36 @@ html.gmui-mobile .viewport {
   height: 100lvh !important;
 }
 
+/* Keep Guacamole's native bottom panel (.text-input / .osk) anchored to the visible viewport
+   bottom on mobile even while .viewport stays locked to 100lvh, and lift .text-input cleanly
+   above the open mobile soft keyboard (z-index 900 stays below #guac-menu 1000 and #gmui-root). */
+html.gmui-mobile .client-view .client-bottom {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  z-index: 900 !important;
+}
+
+html.gmui-mobile.gmui-native-ti .client-view .client-bottom {
+  bottom: var(--gmui-kb-height, 0px) !important;
+}
+
+/* Allow scrolling the remote display higher above an open mobile keyboard / bottom dock
+   without resizing .viewport or shifting the screen when the keyboard opens. */
+html.gmui-mobile.gmui-pan-runway .client-main.main {
+  overflow-y: auto !important;
+}
+
+.gmui-scroll-spacer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 0;
+  pointer-events: none;
+}
+
 /* Keep Apache Guacamole's hidden InputSink and clipboardService target off-screen on mobile. */
 html.gmui-mobile .client-view > textarea,
 html.gmui-mobile .display textarea,
