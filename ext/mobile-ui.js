@@ -857,14 +857,19 @@
     root.style.display = 'none';
     isolateRootEvents(root);
 
-    rawImeEl = document.createElement('textarea');
+    // Use an un-formed <input type="password"> for the hidden mobile IME bridge:
+    // Android IMEs (including FUTO Keyboard, HeliBoard, Gboard, SwiftKey) are required to
+    // disable composing buffers, autocorrect ('i' -> 'I'), auto-capitalization, and whole-word
+    // Backspace rewrites on password inputs, giving clean character-by-character input & instant Backspace.
+    rawImeEl = document.createElement('input');
+    rawImeEl.type = 'password';
     rawImeEl.id = 'gmui-raw-ime';
-    rawImeEl.rows = 1;
-    rawImeEl.cols = 1;
     rawImeEl.value = PAD;
     rawImeEl.tabIndex = -1;
     rawImeEl.setAttribute('aria-hidden', 'true');
     rawImeEl.setAttribute('inputmode', 'text');
+    rawImeEl.setAttribute('data-lpignore', 'true');
+    rawImeEl.setAttribute('data-1p-ignore', 'true');
     disableAutocorrect(rawImeEl);
 
     function resetPad(ensureEnd) {
@@ -1382,12 +1387,19 @@
 
         // Prevent Guacamole's document-level Guacamole.Keyboard from interfering while our
         // mobile IME or clipboard textarea is focused (same pattern as guacTextInput.js).
+        // indexController broadcasts guacBeforeKeydown/Up on its own $scope (<html ng-controller="indexController">),
+        // which is a child of $rootScope, so we must attach to indexScope (not only $rootScope).
         const blockGuacKeyboard = (event) => {
           const active = document.activeElement;
           if (active && (active.id === 'gmui-raw-ime' || active.id === 'gmui-clip-text')) {
             event.preventDefault();
           }
         };
+        const indexScope = window.angular ? window.angular.element(document.documentElement).scope() : null;
+        if (indexScope && indexScope !== rootScope) {
+          indexScope.$on('guacBeforeKeydown', blockGuacKeyboard);
+          indexScope.$on('guacBeforeKeyup', blockGuacKeyboard);
+        }
         rootScope.$on('guacBeforeKeydown', blockGuacKeyboard);
         rootScope.$on('guacBeforeKeyup', blockGuacKeyboard);
 
@@ -1442,6 +1454,15 @@
       const scope = getClientMenuScope();
       if (!scope || scope._gmuiInputWatched || typeof scope.$watch !== 'function') return;
       scope._gmuiInputWatched = true;
+      // Also guard on clientScope in case indexScope wasn't ready at initial bootstrap.
+      const blockGuacKeyboard = (event) => {
+        const active = document.activeElement;
+        if (active && (active.id === 'gmui-raw-ime' || active.id === 'gmui-clip-text')) {
+          event.preventDefault();
+        }
+      };
+      scope.$on('guacBeforeKeydown', blockGuacKeyboard);
+      scope.$on('guacBeforeKeyup', blockGuacKeyboard);
       // Read-only watches: keep Menu pill, desktop menu-clearance, and Keys dock 100% in sync
       // the instant Guacamole opens/closes #guac-menu or switches None / Text input / OSK.
       scope.$watch('menu.shown', (shown) => {
